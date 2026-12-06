@@ -190,10 +190,21 @@ cg-board square.selected { background-color: rgba(255, 214, 90, .55); }
 .alert-actions { display: flex; gap: 10px; }
 .alert-actions .btn { flex: 1; padding: 12px 8px; }
 
+.moves-box { background: #00000030; border-radius: 14px; padding: 10px 12px; }
+.moves-box h4 { margin: 0 0 6px; color: var(--wood-300); font-size: .75rem; text-transform: uppercase; letter-spacing: 1px; }
+.moves-scroll { max-height: 150px; overflow-y: auto; }
+.moves { width: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.moves th { position: sticky; top: 0; background: #2a160a; color: var(--wood-300); font-size: .72rem; font-weight: 600; text-align: left; padding: 3px 6px; }
+.moves td { padding: 3px 6px; }
+.moves tbody tr:nth-child(even) { background: #ffffff0a; }
+.moves td.n { width: 2.4em; color: var(--wood-300); opacity: .8; }
+.moves:empty, .moves tbody:empty { display: none; }
+
 @media (orientation: landscape) and (min-width: 760px) {
   .game-body { flex-direction: row; align-items: flex-start; justify-content: center; gap: 22px; padding: 6px 16px 16px; }
   .board-box { width: min(100vw - 420px, 100dvh - var(--topbar-h) - 78px); }
   .panel { width: 360px; }
+  .moves-scroll { max-height: max(160px, calc(100dvh - var(--topbar-h) - 330px)); }
 }
 
 /* ---------- end / stats ---------- */

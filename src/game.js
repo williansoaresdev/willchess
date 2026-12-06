@@ -59,6 +59,12 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
           <div class="game-info">${esc(t('youPlay', { c: t(userColor) }))} · ${esc(t('levels')[level.id])}</div>
           <div class="status" data-status></div>
           <div class="alert-box" data-alert hidden></div>
+          <section class="moves-box">
+            <h4>${esc(t('movesTitle'))}</h4>
+            <div class="moves-scroll" data-moves>
+              <table class="moves"><thead><tr><th></th><th>${esc(t('white'))}</th><th>${esc(t('black'))}</th></tr></thead><tbody></tbody></table>
+            </div>
+          </section>
         </aside>
       </div>
     </div>`);
@@ -66,6 +72,8 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
   const $ = (s) => el.querySelector(s);
   const statusEl = $('[data-status]');
   const alertEl = $('[data-alert]');
+  const movesScroll = $('[data-moves]');
+  const movesBody = movesScroll.querySelector('tbody');
 
   const cg = Chessground($('.cg-host'), {
     fen: chess.fen(),
@@ -174,7 +182,17 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     }
     return m;
   }
+  function renderMoves() {
+    const sans = chess.history();
+    let rows = '';
+    for (let i = 0; i < sans.length; i += 2) {
+      rows += `<tr><td class="n">${i / 2 + 1}.</td><td>${esc(sans[i])}</td><td>${esc(sans[i + 1] || '')}</td></tr>`;
+    }
+    movesBody.innerHTML = rows;
+    movesScroll.scrollTop = movesScroll.scrollHeight;
+  }
   function refresh(lastMove) {
+    renderMoves();
     cg.set({
       fen: chess.fen(),
       turnColor: cname(chess.turn()),
@@ -440,6 +458,7 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     closeAlert();
     phase = 'replay';
     chess.undo(); // back to the position where the user must move
+    renderMoves();
     setStatus('replaying', 'busy');
     const hist = chess.history({ verbose: true });
     const n = hist.length;
