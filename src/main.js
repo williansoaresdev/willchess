@@ -7,6 +7,7 @@ import { getSetting, setSetting, getStats, getGames } from './db.js';
 import { play, setSoundOn, isSoundOn, unlockAudio } from './sound.js';
 import { Engine } from './engine.js';
 import { createGame, LEVELS } from './game.js';
+import { createReview } from './review.js';
 import { musicSync, musicSetEnabled } from './music.js';
 import { h, esc, modal, KNIGHT_SVG, shareApp, toast } from './ui.js';
 
@@ -150,7 +151,7 @@ let current = 'splash';
 let currentParams = {};
 let currentEl = null;
 let activeGame = null;
-const screens = { splash, levels, game: gameScreen, end: endScreen, stats };
+const screens = { splash, levels, game: gameScreen, end: endScreen, stats, review: reviewScreen };
 
 function mount(name, params, anim) {
   const old = currentEl;
@@ -230,7 +231,10 @@ function levels(el) {
           .join('')}</div></div>
       <div class="field"><label>⏱ ${esc(t('timeLabel'))}</label>
         <div class="chips four" data-group="time">${TIMES.map((m) => `<button class="opt compact ${sel.time === m ? 'on' : ''}" data-v="${m}">${esc(timeLabel(m))}</button>`).join('')}</div></div>
-      <button class="btn primary big-btn" data-start>${esc(t('start'))}</button>
+      <div class="start-row">
+        <button class="btn primary big-btn" data-start="train">${esc(t('train'))}</button>
+        <button class="btn primary big-btn" data-start="play">${esc(t('playGame'))}</button>
+      </div>
       <div class="version"><span>${esc(t('version', { v: __APP_VERSION__ }))}</span> · <button class="link" data-update>${esc(t('forceUpdate'))}</button></div>
     </div>`;
   el.querySelectorAll('[data-group]').forEach((g) => {
@@ -249,14 +253,14 @@ function levels(el) {
   if (inst) inst.onclick = doInstall;
   const dis = el.querySelector('[data-dismiss]');
   if (dis) dis.onclick = () => el.querySelector('.install-card').remove();
-  el.querySelector('[data-start]').onclick = startTraining;
+  el.querySelectorAll('[data-start]').forEach((b) => (b.onclick = () => startGame(b.dataset.start)));
   el.querySelector('[data-update]').onclick = forceUpdate;
   getEngine();
 }
 
-async function startTraining() {
+async function startGame(mode) {
   unlockAudio();
-  const skip = await getSetting('skipHow', false);
+  const skip = mode === 'play' || (await getSetting('skipHow', false));
   if (!skip) {
     const box = h(`<div><h3>${esc(t('howTitle'))}</h3><p class="modal-text">${esc(t('howText'))}</p>
       <label class="check"><input type="checkbox" data-skip /><span>${esc(t('dontShow'))}</span></label>
@@ -267,10 +271,10 @@ async function startTraining() {
   }
   const level = sel.level === 'random' ? LEVELS[Math.floor(Math.random() * LEVELS.length)] : LEVELS[sel.level];
   const color = sel.color === 'random' ? (Math.random() < 0.5 ? 'white' : 'black') : sel.color;
-  go('game', { level, color, timeMs: sel.time * 60000 });
+  go('game', { level, color, timeMs: sel.time * 60000, mode });
 }
 
-function gameScreen(el, { level, color, timeMs }) {
+function gameScreen(el, { level, color, timeMs, mode }) {
   const eng = getEngine();
   if (!eng) {
     el.innerHTML = `<div class="page"><p>${esc(t('engineError'))}</p></div>`;
@@ -280,13 +284,18 @@ function gameScreen(el, { level, color, timeMs }) {
     userColor: color,
     level,
     timeMs,
+    mode,
     engine: eng,
     onEnd: (game) => go('end', { game }),
     onLeave: () => go('levels'),
   });
 }
 
-function endScreen(el, { game }) {
+function reviewScreen(el, { game }) {
+  activeGame = createReview(el, { game, onBack: () => go('end', { game, quiet: true }) });
+}
+
+function endScreen(el, { game, quiet }) {
   const great = game.great || 0;
   const total = game.good + great + game.bad;
   const acc = total ? Math.round(((game.good + great) / total) * 100) : 100;
@@ -305,12 +314,16 @@ function endScreen(el, { game }) {
         <div class="stat"><b>${acc}%</b><span>${esc(t('accuracy'))}</span></div></div>
       </div>
       <button class="btn primary big-btn" data-new>${esc(t('newTraining'))}</button>
+      ${game.history?.length ? `<button class="btn ghost" data-review>♞ ${esc(t('review'))}</button>` : ''}
       <button class="btn ghost" data-share>↗ ${esc(t('share'))}</button>
       <button class="btn ghost" data-stats>${esc(t('statsTitle'))}</button>
     </div>`;
   el.querySelector('[data-new]').onclick = () => go('levels');
   el.querySelector('[data-stats]').onclick = () => go('stats');
+  const rv = el.querySelector('[data-review]');
+  if (rv) rv.onclick = () => go('review', { game });
   el.querySelector('[data-share]').onclick = () => shareApp(t('shareResult', { good: game.good + great, bad: game.bad, acc }));
+  if (quiet) return;
   setTimeout(() => play('finish'), 250);
   burst(el);
 }

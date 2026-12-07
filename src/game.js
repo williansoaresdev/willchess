@@ -6,6 +6,7 @@ import { play } from './sound.js';
 import { addMove, addGame, setSetting } from './db.js';
 import { musicStart, musicStop, musicSetLevel, musicSetProgress, musicSetEnabled, isMusicEnabled } from './music.js';
 import { h, esc, sleep, modal, confirmBox } from './ui.js';
+import { movesRows, toWhite, finalEval } from './moves.js';
 
 export const LEVELS = [
   { id: 0, elo: 1350 },
@@ -29,12 +30,18 @@ function fmtScore(s, sign = true) {
   return (sign && v > 0 ? '+' : '') + v.toFixed(2);
 }
 
-export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLeave }) {
+export function createGame(root, { userColor, level, engine, timeMs, mode = 'train', onEnd, onLeave }) {
   const chess = new Chess();
   const cache = new Map();
   let phase = 'busy';
   let destroyed = false;
   let counts = { good: 0, great: 0, bad: 0 };
+  const evals = []; // evaluation after each ply, from White's point of view
+  const setEval = (ev, ply = chess.history().length) => {
+    if (ply < 1) return;
+    evals[ply - 1] = ev;
+    renderMoves();
+  };
   let alertCtx = null;
   let failFen = null; // position where the user is failing
   let failCount = 0; // consecutive bad moves in that position
@@ -183,12 +190,7 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     return m;
   }
   function renderMoves() {
-    const sans = chess.history();
-    let rows = '';
-    for (let i = 0; i < sans.length; i += 2) {
-      rows += `<tr><td class="n">${i / 2 + 1}.</td><td>${esc(sans[i])}</td><td>${esc(sans[i + 1] || '')}</td></tr>`;
-    }
-    movesBody.innerHTML = rows;
+    movesBody.innerHTML = movesRows(chess.history(), evals);
     movesScroll.scrollTop = movesScroll.scrollHeight;
   }
   function refresh(lastMove) {
@@ -214,7 +216,14 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     setStatus('yourTurn', 'turn');
     const last = chess.history({ verbose: true }).at(-1);
     refresh(last ? [last.from, last.to] : undefined);
-    analyze(chess.fen()); // warm up analysis while the user thinks
+    // analysis of this position (cached) also gives the evaluation after the engine's last move
+    const fen = chess.fen();
+    const ply = chess.history().length;
+    analyze(fen)
+      .then((r) => {
+        if (!destroyed && chess.fen() === fen && r.lines[0]) setEval(toWhite(r.lines[0].score, userColor), ply);
+      })
+      .catch(() => {});
   }
 
   function askPromotion() {
@@ -244,6 +253,7 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     refresh([played.from, played.to]);
 
     if (chess.isGameOver()) {
+      setEval(finalEval(chess));
       counts.great++;
       updateCounts();
       addMove(userColor, 'great');
@@ -264,6 +274,7 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
         if (destroyed) return;
         playedScore = r.lines[0].score;
       }
+      setEval(toWhite(playedScore, userColor));
       const loss = Math.max(0, best - clampCp(scoreToCp(playedScore)));
       const bad = loss > THRESHOLD;
       const great = !bad && pre.lines[0].pv[0] === uci;
@@ -286,6 +297,12 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
           play('good');
           flash(t('goodMove'));
         }
+        return engineMove();
+      }
+      if (mode === 'play') {
+        // game mode: never interrupt, just flag the bad move
+        play('alert');
+        flash(t('badMove'), 'bad');
         return engineMove();
       }
       showAlert({ pre, preFen, played, loss, reveal: failCount >= 2 });
@@ -329,8 +346,8 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     setTimeout(() => layer.remove(), 1400);
   }
 
-  function flash(text) {
-    const f = h(`<div class="flash">${esc(text)}</div>`);
+  function flash(text, cls = '') {
+    const f = h(`<div class="flash ${cls}">${esc(text)}</div>`);
     el.querySelector('.board-box').appendChild(f);
     setTimeout(() => f.remove(), 1100);
   }
@@ -351,7 +368,10 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     const mv = chess.move({ from: b.slice(0, 2), to: b.slice(2, 4), promotion: b[4] });
     sfx(mv);
     refresh([mv.from, mv.to]);
-    if (chess.isGameOver()) return finish();
+    if (chess.isGameOver()) {
+      setEval(finalEval(chess));
+      return finish();
+    }
     userTurn();
   }
 
@@ -458,6 +478,7 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
     closeAlert();
     phase = 'replay';
     chess.undo(); // back to the position where the user must move
+    evals.length = chess.history().length;
     renderMoves();
     setStatus('replaying', 'busy');
     const hist = chess.history({ verbose: true });
@@ -513,6 +534,9 @@ export function createGame(root, { userColor, level, engine, timeMs, onEnd, onLe
       great: counts.great,
       bad: counts.bad,
       plies: chess.history().length,
+      mode,
+      history: chess.history({ verbose: true }).map((m) => ({ from: m.from, to: m.to, promotion: m.promotion, san: m.san })),
+      evals: Array.from({ length: chess.history().length }, (_, i) => evals[i] || null),
     };
     await addGame(game);
     await sleep(1600);
