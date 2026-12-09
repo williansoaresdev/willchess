@@ -51,6 +51,7 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
     <div class="game">
       <div class="game-top">
         <button class="btn small ghost" data-leave>← ${esc(t('leave'))}</button>
+        ${mode === 'play' ? `<button class="btn small ghost" data-resign>⚑ ${esc(t('resign'))}</button>` : ''}
         <div class="clock-wrap" aria-live="off">
           <div class="clock" data-clock>--:--</div>
           <div class="clock-bar"><i data-clockbar></i></div>
@@ -210,7 +211,7 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
   const sfx = (mv) => play(mv.flags.includes('c') || mv.flags.includes('e') ? 'capture' : 'move');
 
   function userTurn() {
-    if (destroyed) return;
+    if (destroyed || phase === 'over') return;
     lastTick = performance.now();
     phase = 'user';
     setStatus('yourTurn', 'turn');
@@ -264,14 +265,14 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
     const uci = played.from + played.to + (played.promotion || '');
     try {
       const pre = await analyze(preFen);
-      if (destroyed) return;
+      if (destroyed || phase === 'over') return;
       const best = clampCp(scoreToCp(pre.lines[0].score));
       let playedScore;
       const hit = pre.lines.find((l) => l.pv[0] === uci);
       if (hit) playedScore = hit.score;
       else {
         const r = await engine.search(preFen, { ...ANALYSIS, searchmoves: [uci] });
-        if (destroyed) return;
+        if (destroyed || phase === 'over') return;
         playedScore = r.lines[0].score;
       }
       setEval(toWhite(playedScore, userColor));
@@ -353,17 +354,17 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
   }
 
   async function engineMove() {
-    if (destroyed) return;
+    if (destroyed || phase === 'over') return;
     phase = 'busy';
     setStatus('thinking', 'busy');
     const lm = chess.history({ verbose: true }).at(-1);
     refresh(lm ? [lm.from, lm.to] : undefined);
     const t0 = Date.now();
     const r = await engine.search(chess.fen(), level.elo ? { movetime: 700, elo: level.elo } : { depth: 14, movetime: 1200 });
-    if (destroyed) return;
+    if (destroyed || phase === 'over') return;
     const wait = 450 - (Date.now() - t0);
     if (wait > 0) await sleep(wait);
-    if (destroyed) return;
+    if (destroyed || phase === 'over') return;
     const b = r.best;
     const mv = chess.move({ from: b.slice(0, 2), to: b.slice(2, 4), promotion: b[4] });
     sfx(mv);
@@ -497,13 +498,13 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
     show(start > 0 ? hist[start - 1] : null);
     await sleep(REPLAY_DELAY);
     for (let i = start; i < n; i++) {
-      if (destroyed) return;
+      if (destroyed || phase === 'over') return;
       const m = tmp.move(hist[i]);
       sfx(m);
       show(m);
       await sleep(REPLAY_DELAY);
     }
-    if (destroyed) return;
+    if (destroyed || phase === 'over') return;
     userTurn();
   }
 
@@ -511,9 +512,9 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
     phase = 'over';
     musicStop();
     let result, reason;
-    if (forced === 'time') {
+    if (forced === 'time' || forced === 'resign') {
       result = 'loss';
-      reason = 'time';
+      reason = forced;
     } else if (chess.isCheckmate()) {
       const winner = cname(chess.turn()) === userColor ? 'engine' : 'user';
       result = winner === 'user' ? 'win' : 'loss';
@@ -522,7 +523,7 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
       result = 'draw';
       reason = chess.isStalemate() ? 'stalemate' : chess.isInsufficientMaterial() ? 'material' : chess.isThreefoldRepetition() ? 'repetition' : 'fifty';
     }
-    if (forced !== 'time') setStatus('congrats', 'turn');
+    if (forced !== 'time' && forced !== 'resign') setStatus('congrats', 'turn');
     const game = {
       timeMin: Math.round(timeMs / 60000),
       date: Date.now(),
@@ -547,6 +548,20 @@ export function createGame(root, { userColor, level, engine, timeMs, mode = 'tra
     if (phase === 'over') return;
     if (await confirmBox(t('confirmLeave'))) onLeave();
   };
+
+  const resignBtn = el.querySelector('[data-resign]');
+  if (resignBtn)
+    resignBtn.onclick = async () => {
+      if (phase === 'over' || destroyed) return;
+      if (!(await confirmBox(t('confirmResign')))) return;
+      if (phase === 'over' || destroyed) return;
+      cg.set({ movable: { color: undefined, dests: new Map() } });
+      try {
+        engine.stop();
+      } catch {}
+      play('alert');
+      finish('resign');
+    };
 
   // kick off
   musicStart();

@@ -300,7 +300,7 @@ function endScreen(el, { game, quiet }) {
   const total = game.good + great + game.bad;
   const acc = total ? Math.round(((game.good + great) / total) * 100) : 100;
   const msg =
-    game.reason === 'time' ? t('resTime') : game.result === 'win' ? t('resWin') : game.result === 'loss' ? t('resLoss') : { stalemate: t('drawStalemate'), repetition: t('drawRep'), material: t('drawMat'), fifty: t('drawFifty') }[game.reason] || t('resDraw');
+    game.reason === 'time' ? t('resTime') : game.reason === 'resign' ? t('resResign') : game.result === 'win' ? t('resWin') : game.result === 'loss' ? t('resLoss') : { stalemate: t('drawStalemate'), repetition: t('drawRep'), material: t('drawMat'), fifty: t('drawFifty') }[game.reason] || t('resDraw');
   el.innerHTML = `
     <div class="page end">
       <div class="end-knight">${KNIGHT_SVG}</div>
